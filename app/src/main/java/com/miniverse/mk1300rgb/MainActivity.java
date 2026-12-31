@@ -384,13 +384,53 @@ public class MainActivity extends Activity {
     }
 
     private boolean hasVendorUsage(byte[] bytes, int length, int usagePage, int usage) {
-        // HID short-item encoding for Usage Page (0x06, low, high) and Usage (0x09, value).
-        byte[] pattern = {0x06, (byte) (usagePage & 0xFF), (byte) ((usagePage >>> 8) & 0xFF), 0x09, (byte) usage};
-        outer: for (int i = 0; i <= length - pattern.length; i++) {
-            for (int j = 0; j < pattern.length; j++) {
-                if (bytes[i + j] != pattern[j]) continue outer;
+        // HID descriptors are item streams; Usage Page and Usage need not be adjacent.
+        // Parse short and long items and recognise both 1/2-byte Usage and 4-byte
+        // extended Usage (which embeds its own Usage Page in the upper 16 bits).
+        int currentPage = -1;
+        int pendingUsage = -1;
+        int limit = Math.min(length, bytes.length);
+
+        for (int i = 0; i < limit;) {
+            int prefix = bytes[i++] & 0xFF;
+
+            if (prefix == 0xFE) { // Long item: size, tag, payload
+                if (i + 2 > limit) return false;
+                int dataSize = bytes[i++] & 0xFF;
+                i++; // long-item tag
+                if (i + dataSize > limit) return false;
+                i += dataSize;
+                continue;
             }
-            return true;
+
+            int sizeCode = prefix & 0x03;
+            int dataSize = sizeCode == 3 ? 4 : sizeCode;
+            int itemType = (prefix >>> 2) & 0x03;
+            int itemTag = (prefix >>> 4) & 0x0F;
+            if (i + dataSize > limit) return false;
+
+            long value = 0;
+            for (int b = 0; b < dataSize; b++) {
+                value |= ((long) bytes[i + b] & 0xFFL) << (8 * b);
+            }
+            i += dataSize;
+
+            if (itemType == 1 && itemTag == 0) { // Global: Usage Page
+                currentPage = (int) value;
+            } else if (itemType == 2 && itemTag == 0) { // Local: Usage
+                if (dataSize == 4) {
+                    int extendedPage = (int) ((value >>> 16) & 0xFFFF);
+                    int extendedUsage = (int) (value & 0xFFFF);
+                    if (extendedPage == usagePage && extendedUsage == usage) return true;
+                } else if (currentPage == usagePage && (int) value == usage) {
+                    pendingUsage = (int) value;
+                }
+            } else if (itemType == 0) { // Main item consumes local state
+                if (itemTag == 10 && currentPage == usagePage && pendingUsage == usage) {
+                    return true; // Collection belongs to the requested vendor usage
+                }
+                pendingUsage = -1;
+            }
         }
         return false;
     }
