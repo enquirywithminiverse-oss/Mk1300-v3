@@ -350,7 +350,7 @@ public class MainActivity extends Activity {
             if (!candidate.claimInterface(intf, true)) continue;
             byte[] descriptor = new byte[512];
             int got = candidate.controlTransfer(
-                    UsbConstants.USB_DIR_IN | UsbConstants.USB_TYPE_STANDARD | UsbConstants.USB_RECIP_INTERFACE,
+                    0x81, // device-to-host | standard request | interface recipient
                     0x06, (0x22 << 8), intf.getId(), descriptor, descriptor.length, 1000);
             boolean usageMatches = got > 0 && hasVendorUsage(descriptor, got, HID_USAGE_PAGE, HID_USAGE);
             details.append(" reportDescriptor=").append(got).append(" vendorUsage=").append(usageMatches);
