@@ -1,17 +1,13 @@
-
 name: Build MK1300 RGB APK
 
 on:
   push:
-    paths:
-      - 'MK1300V2_RGB_Android_Project(1).zip'
-      - '.github/workflows/build-apk.yml'
+    branches: [main]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -22,27 +18,23 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Prepare Android SDK (preinstalled on runner)
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Install SDK packages
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-
-      - name: Set up Gradle
+      - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Extract project
-        run: unzip -oq "MK1300V2_RGB_Android_Project(1).zip" -d project
-
-      - name: Build APK
-        working-directory: project/MK1300V2_RGB_Android_Project
-        run: gradle assembleDebug
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: MK1300-RGB-APK
-          path: project/MK1300V2_RGB_Android_Project/app/build/outputs/apk/debug/*.apk
-          
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
